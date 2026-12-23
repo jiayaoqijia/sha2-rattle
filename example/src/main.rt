@@ -1,0 +1,65 @@
+// Copyright 2026 The sha2-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Computes SHA-256 and SHA-512 digests of messages that come in pieces, and proves of what.
+
+#![targets("x86_64-linux")]
+
+use sha2::{Digest, Sha256, Sha384, Sha512};
+
+ghost { from Rattle.sha2.specs use sha256, sha384, sha512 };
+
+/// The SHA-256 digest of a file that is read in three parts: a header, the body and a trailer.
+#[total]
+pub fn checksum(header: &[u8], body: &[u8], trailer: &[u8]) -> [u8; 32]
+    ensures { result ≡ sha256 (header.now ++ (body.now ++ trailer.now)) }
+{
+    let mut hasher = Sha256::new();
+    hasher.update(header);
+    hasher.update(body);
+    hasher.update(trailer);
+    hasher.finalize()
+}
+
+/// The SHA-512 digests of two messages that start alike. The start is hashed once.
+#[total]
+pub fn with_start(start: &[u8], first: &[u8], second: &[u8]) -> ([u8; 64], [u8; 64])
+    ensures one { result.0 ≡ sha512 (start.now ++ first.now) }
+    ensures two { result.1 ≡ sha512 (start.now ++ second.now) }
+{
+    let mut hasher = Sha512::new_with_prefix(start);
+    let other = hasher.clone();
+    hasher.update(first);
+    (hasher.finalize(), other.chain_update(second).finalize())
+}
+
+/// The SHA-384 digest of a message, at once.
+#[total]
+pub fn at_once(message: &[u8]) -> [u8; 48]
+    ensures { result ≡ sha384 message.now }
+{
+    Sha384::digest(message)
+}
+
+/// Prints a digest in hexadecimal.
+#[unconfined]
+fn show(what: &str, digest: &[u8]) {
+    print!("{}: ", what);
+    for byte in digest {
+        print!("{:02x}", byte);
+    }
+    println!();
+}
+
+#[unconfined]
+fn main() {
+    show("SHA-256 of abc", &Sha256::digest("abc"));
+    let sum = checksum(b"a", b"b", b"c");
+    show("SHA-256 of a, b and c", &sum);
+    assert!(sum == Sha256::digest("abc"));
+    let (one, two) = with_start(b"ab", b"c", b"d");
+    show("SHA-512 of abc", &one);
+    show("SHA-512 of abd", &two);
+    assert!(one == Sha512::digest("abc") && one != two);
+    show("SHA-384 of abc", &at_once(b"abc"));
+}
